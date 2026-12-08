@@ -6,6 +6,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# Mensagens exibidas (Write-Host/Write-Warning) SEM acento: o comando do
+# dashboard baixa este script com `irm`, que o lê sem charset e quebra UTF-8
+# ("binÃ¡rio"). Comentários podem ter acento — não aparecem na tela.
+
 # Auto-eleva via UAC se não estiver rodando como admin
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   $argList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Token", "`"$Token`"", "-Api", "`"$Api`"")
@@ -32,7 +36,7 @@ $ZipUrl  = "https://github.com/andre-valadares/deskpilot-agent/releases/latest/d
 $TmpZip  = "$env:TEMP\deskpilot-agent.zip"
 $TmpDir  = "$env:TEMP\deskpilot-agent-extract"
 
-Write-Host "Baixando binário ($Arch)..."
+Write-Host "Baixando binario ($Arch)..."
 Invoke-WebRequest -Uri $ZipUrl -OutFile $TmpZip
 
 if (Test-Path $TmpDir) { Remove-Item $TmpDir -Recurse -Force }
@@ -82,7 +86,7 @@ Start-Service -Name $ServiceName
 $PowerKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power"
 $Power = Get-ItemProperty -Path $PowerKey -ErrorAction SilentlyContinue
 if ($Power -and $Power.HiberbootEnabled -eq 1 -and $Power.HibernateEnabled -ne 0) {
-  Write-Warning "A Inicialização Rápida está ativa. Desative em: Painel de Controle > Opções de Energia > Escolher a função dos botões de energia > desmarcar 'Ligar inicialização rápida'. Verifique com: powercfg /a"
+  Write-Warning "A Inicializacao Rapida esta ativa. Desative em: Painel de Controle > Opcoes de Energia > Escolher a funcao dos botoes de energia > desmarcar 'Ligar inicializacao rapida'. Verifique com: powercfg /a"
 }
 
-Write-Host "DeskPilot Agent instalado como serviço e em execução. Iniciará automaticamente com o Windows."
+Write-Host "DeskPilot Agent instalado como servico e em execucao. Inicia automaticamente com o Windows."

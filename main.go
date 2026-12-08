@@ -32,8 +32,9 @@ func main() {
 		if err := SaveConfig(cfg); err != nil {
 			log.Fatalf("erro ao salvar config: %v", err)
 		}
+		// O instalador (install.ps1/install.sh) chama --install só para gravar a
+		// config e registra o serviço logo em seguida — nada a pedir ao usuário.
 		fmt.Println("Config salva em", configPath())
-		fmt.Println("Execute o script de instalação de serviço para o seu OS.")
 		return
 	}
 
@@ -213,7 +214,10 @@ func setupFileLogging() {
 	if err != nil {
 		return
 	}
-	log.SetOutput(io.MultiWriter(os.Stderr, f))
+	// Arquivo PRIMEIRO: MultiWriter para no primeiro erro, e como serviço do
+	// Windows o Stderr é um handle inválido — com ele na frente, nada chegava
+	// ao arquivo (log ficava com 0 bytes).
+	log.SetOutput(io.MultiWriter(f, os.Stderr))
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.Printf("log iniciado em %s", path)
 }
