@@ -7,7 +7,7 @@ import (
 	"net"
 )
 
-func runWoLListener(macs []string, onWoL func()) {
+func runWoLListener(macs *macSet, onWoL func()) {
 	conn, err := net.ListenPacket("udp4", ":9")
 	if err != nil {
 		log.Fatalf("erro ao escutar UDP:9: %v — execute como root/administrador", err)
@@ -31,7 +31,7 @@ func runWoLListener(macs []string, onWoL func()) {
 			log.Printf("pacote UDP de %s ignorado — não é magic packet válido", addr)
 			continue
 		}
-		if !containsMAC(macs, mac) {
+		if !macs.Contains(mac) {
 			log.Printf("WoL de %s ignorado — MAC alvo %s não pertence a este host", addr, mac)
 			continue
 		}
