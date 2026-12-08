@@ -48,35 +48,48 @@ func main() {
 
 	log.Printf("config carregada: api=%s debug=%v", cfg.ApiURL, cfg.Debug)
 
-	macs, err := ownMACAddresses()
+	a := &agent{cfg: cfg}
+
+	// Windows: rodando como serviço, o SCM avisa antes do desligamento
+	// (PRESHUTDOWN) — único jeito documentado de reportar OFF ao desligar na mão.
+	if runAsService(a) {
+		return
+	}
+
+	// Linux/macOS (systemd/launchd enviam SIGTERM) e execução manual no console
+	go a.handleSignals()
+	a.run()
+}
+
+// agent concentra o estado compartilhado entre listener, heartbeat, TurnOff
+// e os avisos de desligamento do sistema.
+type agent struct {
+	cfg *Config
+	// true a partir do início do desligamento: pausa o heartbeat para que um
+	// ON atrasado nunca sobrescreva o OFF já reportado.
+	shuttingDown atomic.Bool
+}
+
+// run inicia heartbeat, refresh de MACs e listener WoL. Bloqueia.
+func (a *agent) run() {
+	initialMACs, err := ownMACAddresses()
 	if err != nil {
 		log.Fatalf("erro ao obter MACs locais: %v", err)
 	}
-	log.Printf("MACs monitorados: %v", macs)
+	log.Printf("MACs monitorados: %v", initialMACs)
+	macs := &macSet{}
+	macs.Set(initialMACs)
+	go refreshMACs(macs)
 
-	// true a partir do início do desligamento: pausa o heartbeat para que um
-	// ON atrasado nunca sobrescreva o OFF já reportado.
-	var shuttingDown atomic.Bool
-
-	hb := newHeartbeat(func() error { return reportState(cfg, "ON") }, &shuttingDown)
-	if err := reportState(cfg, "ON"); err != nil {
-		log.Printf("aviso: reportState ON falhou: %v", err)
-		hb.scheduleAfter(false)
+	hb := newHeartbeat(func() error { return reportState(a.cfg, "ON") }, &a.shuttingDown)
+	startErr := reportState(a.cfg, "ON")
+	hb.scheduleAfter(startErr)
+	if startErr != nil {
+		log.Printf("aviso: reportState ON falhou: %v — nova tentativa às %s", startErr, hb.next.Format("15:04:05"))
 	} else {
 		log.Println("reportState ON: OK")
-		hb.scheduleAfter(true)
 	}
 	go hb.run()
-
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
-	go func() {
-		<-sigs
-		shuttingDown.Store(true)
-		log.Println("sinal recebido — reportando OFF")
-		_ = reportState(cfg, "OFF")
-		os.Exit(0)
-	}()
 
 	var processing atomic.Bool
 	runWoLListener(macs, func() {
@@ -86,13 +99,46 @@ func main() {
 		}
 		go func() {
 			defer processing.Store(false)
-			handleWoL(cfg, &shuttingDown)
+			handleWoL(a.cfg, &a.shuttingDown)
 		}()
 	})
 }
 
+// handleSignals: SIGTERM/SIGINT (desligamento no Linux/macOS, Ctrl+C no console).
+func (a *agent) handleSignals() {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, syscall.SIGTERM, syscall.SIGINT)
+	<-sigs
+	a.reportOffForShutdown("sinal recebido")
+	os.Exit(0)
+}
+
+// reportOffForShutdown reporta OFF uma única vez por desligamento, com timeout
+// curto para nunca atrasar o desligamento do sistema.
+func (a *agent) reportOffForShutdown(reason string) {
+	reportOffOnce(&a.shuttingDown, reason, func() error {
+		return reportStateWith(shutdownHTTPClient, a.cfg, "OFF")
+	})
+}
+
+// reportOffOnce: se o desligamento já começou (ex.: o próprio agente executou
+// o TurnOff e já reportou OFF), não reporta de novo. Devolve se reportou.
+func reportOffOnce(shuttingDown *atomic.Bool, reason string, report func() error) bool {
+	if !shuttingDown.CompareAndSwap(false, true) {
+		log.Printf("%s — OFF já reportado por este desligamento, ignorando", reason)
+		return false
+	}
+	log.Printf("%s — reportando OFF", reason)
+	if err := report(); err != nil {
+		log.Printf("reportState OFF no desligamento falhou: %v", err)
+	} else {
+		log.Println("reportState OFF no desligamento: OK")
+	}
+	return true
+}
+
 func handleWoL(cfg *Config, shuttingDown *atomic.Bool) {
-	cmd, err := readCommand(cfg)
+	cmd, err := readCommandWithRetry(cfg)
 	if err != nil {
 		log.Printf("erro ao ler comando: %v", err)
 		return

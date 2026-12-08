@@ -16,7 +16,8 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 $BinaryName  = "deskpilot-agent.exe"
 $InstallDir  = "$env:ProgramFiles\DeskPilot"
 $BinaryPath  = "$InstallDir\$BinaryName"
-$TaskName    = "DeskPilotAgent"
+$ServiceName = "DeskPilotAgent"
+$TaskName    = "DeskPilotAgent"   # versões antigas (até v0.1.19) rodavam como tarefa agendada
 
 Write-Host "Instalando DeskPilot Agent..."
 
@@ -36,6 +37,16 @@ Invoke-WebRequest -Uri $ZipUrl -OutFile $TmpZip
 
 if (Test-Path $TmpDir) { Remove-Item $TmpDir -Recurse -Force }
 Expand-Archive -Path $TmpZip -DestinationPath $TmpDir
+# Para o agente em execução antes de substituir o binário: no Windows um .exe
+# em uso fica travado e a cópia falha. Seguro na 1ª instalação.
+# Migração: versões antigas rodavam como tarefa agendada — remove a tarefa para
+# não haver duas instâncias (tarefa + serviço) disputando o WoL.
+Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
+Stop-Process -Name "deskpilot-agent" -Force -ErrorAction SilentlyContinue
+Wait-Process -Name "deskpilot-agent" -Timeout 10 -ErrorAction SilentlyContinue
+
 Copy-Item "$TmpDir\deskpilot-agent.exe" -Destination $BinaryPath -Force
 Remove-Item $TmpZip, $TmpDir -Recurse -Force
 
@@ -49,15 +60,29 @@ if ($FileLog) { $installArgs += "--debug" }
 Remove-NetFirewallRule -DisplayName "DeskPilot Agent" -ErrorAction SilentlyContinue
 New-NetFirewallRule -DisplayName "DeskPilot Agent" -Direction Inbound -Protocol UDP -LocalPort 9 -Action Allow | Out-Null
 
-# Registrar no Task Scheduler para rodar na inicialização como SYSTEM
-$action  = New-ScheduledTaskAction -Execute $BinaryPath
-$trigger = New-ScheduledTaskTrigger -AtStartup
-$settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+# Registrar como serviço do Windows (LocalSystem, início automático).
+# Como serviço, o Windows avisa o agente ANTES de desligar (PRESHUTDOWN) e ele
+# reporta OFF — tarefa agendada não recebe esse aviso.
+if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
+  New-Service -Name $ServiceName -BinaryPathName "`"$BinaryPath`"" `
+    -DisplayName "DeskPilot Agent" `
+    -Description "Recebe Wake-on-LAN da Alexa e executa comandos do DeskPilot." `
+    -StartupType Automatic | Out-Null
+} else {
+  Set-Service -Name $ServiceName -StartupType Automatic
+}
 
-Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+# Reinicia sozinho se cair: 3 tentativas com 1 min de intervalo (contador zera em 1 dia)
+sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 
-# Iniciar agora sem aguardar reboot
-Start-ScheduledTask -TaskName $TaskName
+Start-Service -Name $ServiceName
 
-Write-Host "DeskPilot Agent instalado e em execução. Iniciará automaticamente com o Windows."
+# Só avisa (não altera): com a Inicialização Rápida ativa, "desligar" vira
+# hibernação — o WoL tende a falhar e o aviso de desligamento não chega.
+$PowerKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power"
+$Power = Get-ItemProperty -Path $PowerKey -ErrorAction SilentlyContinue
+if ($Power -and $Power.HiberbootEnabled -eq 1 -and $Power.HibernateEnabled -ne 0) {
+  Write-Warning "A Inicialização Rápida está ativa. Desative em: Painel de Controle > Opções de Energia > Escolher a função dos botões de energia > desmarcar 'Ligar inicialização rápida'. Verifique com: powercfg /a"
+}
+
+Write-Host "DeskPilot Agent instalado como serviço e em execução. Iniciará automaticamente com o Windows."
