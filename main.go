@@ -22,6 +22,12 @@ import (
 var version = "dev"
 
 func main() {
+	// Subcomandos de manutenção (restart, debug, upgrade...). O serviço é
+	// iniciado sem argumentos, então nunca cai aqui.
+	if isCLICommand(os.Args[1:]) {
+		exitCLI(os.Args[1:])
+	}
+
 	token := flag.String("token", "", "agent token")
 	apiURL := flag.String("api", "", "DeskPilot API URL (e.g. https://wol.deskpilot.xyz)")
 	install := flag.Bool("install", false, "save config and register as system service")

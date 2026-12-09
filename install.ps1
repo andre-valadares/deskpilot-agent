@@ -76,6 +76,13 @@ if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
   Set-Service -Name $ServiceName -StartupType Automatic
 }
 
+# Pasta do agente no PATH da máquina: permite `deskpilot-agent status/restart/...`
+# em qualquer terminal ABERTO DEPOIS da instalação. Idempotente.
+$MachinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+if (($MachinePath -split ";") -notcontains $InstallDir) {
+  [Environment]::SetEnvironmentVariable("Path", "$MachinePath;$InstallDir", "Machine")
+}
+
 # Reinicia sozinho se cair: 3 tentativas com 1 min de intervalo (contador zera em 1 dia)
 sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
 
@@ -94,3 +101,4 @@ if ($Power -and $Power.HiberbootEnabled -eq 1 -and $Power.HibernateEnabled -ne 0
 }
 
 Write-Host "DeskPilot Agent $Version instalado como servico e em execucao. Inicia automaticamente com o Windows."
+Write-Host "Manutencao (PowerShell como Admin, em um terminal novo): deskpilot-agent status | restart | debug on/off | upgrade"
