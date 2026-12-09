@@ -8,6 +8,7 @@ package main
 //   cli_windows.go  Windows: elevação, serviço (SCM), upgrade via PowerShell
 //   cli_linux.go    Linux:   ainda não implementado (systemd)
 //   cli_darwin.go   macOS:   ainda não implementado (launchd)
+//   cli_log.go      comando log (só lê arquivo — igual em todo sistema)
 //   cli_powershell.go  monta o comando de upgrade do Windows; sem build tag
 //                      de propósito, para o CI (Linux) testar essa lógica
 //
@@ -32,6 +33,7 @@ Comandos:
   restart        reinicia o serviço
   debug on|off   liga/desliga o log em arquivo e reinicia o serviço
   upgrade        reinstala a versão mais recente mantendo token, API e debug
+  log [-n N] [-f]  últimas N linhas do log (padrão 30); -f acompanha ao vivo
   version        mostra a versão
 
 Exceto version/help, os comandos exigem privilégios de administrador.
@@ -51,7 +53,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	case "help":
 		fmt.Fprint(stdout, cliUsage)
 		return 0
-	case "status", "restart", "debug", "upgrade":
+	case "status", "restart", "debug", "upgrade", "log":
 	default:
 		fmt.Fprintf(stderr, "comando desconhecido: %q\n\n%s", cmd, cliUsage)
 		return 2
@@ -75,6 +77,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		err = cliDebug(args[1:], stdout)
 	case "upgrade":
 		err = cliUpgrade(stdout)
+	case "log":
+		err = cliLog(args[1:], stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "erro:", err)

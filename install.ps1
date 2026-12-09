@@ -82,6 +82,9 @@ $MachinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
 if (($MachinePath -split ";") -notcontains $InstallDir) {
   [Environment]::SetEnvironmentVariable("Path", "$MachinePath;$InstallDir", "Machine")
 }
+# O PATH da máquina só vale para terminais novos. O comando do dashboard roda
+# este script DENTRO da sessão atual, então isto libera o comando já nela.
+if (($env:Path -split ";") -notcontains $InstallDir) { $env:Path += ";$InstallDir" }
 
 # Reinicia sozinho se cair: 3 tentativas com 1 min de intervalo (contador zera em 1 dia)
 sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/restart/60000 | Out-Null
@@ -101,4 +104,4 @@ if ($Power -and $Power.HiberbootEnabled -eq 1 -and $Power.HibernateEnabled -ne 0
 }
 
 Write-Host "DeskPilot Agent $Version instalado como servico e em execucao. Inicia automaticamente com o Windows."
-Write-Host "Manutencao (PowerShell como Admin, em um terminal novo): deskpilot-agent status | restart | debug on/off | upgrade"
+Write-Host "Manutencao (PowerShell como Admin): deskpilot-agent status | restart | debug on/off | log | upgrade"
