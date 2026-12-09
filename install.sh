@@ -138,4 +138,5 @@ EOF
   echo "Serviço registrado via systemd. Executando agora."
 fi
 
-echo "DeskPilot Agent instalado com sucesso."
+VERSION="$("$BINARY" --version 2>/dev/null || true)"
+echo "DeskPilot Agent $VERSION instalado com sucesso."

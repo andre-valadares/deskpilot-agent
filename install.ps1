@@ -81,6 +81,10 @@ sc.exe failure $ServiceName reset= 86400 actions= restart/60000/restart/60000/re
 
 Start-Service -Name $ServiceName
 
+# Versão do binário efetivamente instalado (não da tag pedida): é a que importa
+# para depurar. try/catch: falha em ler a versão não deve abortar a instalação.
+$Version = try { (& $BinaryPath --version) } catch { "" }
+
 # Só avisa (não altera): com a Inicialização Rápida ativa, "desligar" vira
 # hibernação — o WoL tende a falhar e o aviso de desligamento não chega.
 $PowerKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power"
@@ -89,4 +93,4 @@ if ($Power -and $Power.HiberbootEnabled -eq 1 -and $Power.HibernateEnabled -ne 0
   Write-Warning "A Inicializacao Rapida esta ativa. Desative em: Painel de Controle > Opcoes de Energia > Escolher a funcao dos botoes de energia > desmarcar 'Ligar inicializacao rapida'. Verifique com: powercfg /a"
 }
 
-Write-Host "DeskPilot Agent instalado como servico e em execucao. Inicia automaticamente com o Windows."
+Write-Host "DeskPilot Agent $Version instalado como servico e em execucao. Inicia automaticamente com o Windows."

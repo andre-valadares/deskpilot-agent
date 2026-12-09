@@ -17,12 +17,22 @@ import (
 	"syscall"
 )
 
+// version é preenchida no build do release pelo goreleaser (-X main.version=<tag>).
+// Builds locais (go build) ficam com "dev".
+var version = "dev"
+
 func main() {
 	token := flag.String("token", "", "agent token")
 	apiURL := flag.String("api", "", "DeskPilot API URL (e.g. https://wol.deskpilot.xyz)")
 	install := flag.Bool("install", false, "save config and register as system service")
 	debug := flag.Bool("debug", false, "enable file logging (persisted in config)")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	if *install {
 		if *token == "" || *apiURL == "" {
@@ -47,6 +57,7 @@ func main() {
 		setupFileLogging()
 	}
 
+	log.Printf("deskpilot-agent %s iniciado", version)
 	log.Printf("config carregada: api=%s debug=%v", cfg.ApiURL, cfg.Debug)
 
 	a := &agent{cfg: cfg}

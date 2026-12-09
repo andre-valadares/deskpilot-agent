@@ -6,6 +6,8 @@ before:
 
 builds:
   - binary: deskpilot-agent
+    ldflags:
+      - -s -w -X main.version={{ .Tag }}
     goos:
       - linux
       - darwin
